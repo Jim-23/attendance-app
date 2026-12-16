@@ -8,10 +8,10 @@ export const EXPORT_COLOURS = {
   holiday: 'FFF3CD',
   leave: 'DBEAFE',
   doctor: 'DCFCE7',
-  extra: 'DCFCE7',
+  extra: 'E5DCFC',
   missing: 'FEE2E2',
   pending: 'FFEDD5',
-  weekend: 'F1F5F9',
+  weekend: 'DADEDF',
 }
 
 function fill(cell: ExcelJS.Cell, colour: string) {
