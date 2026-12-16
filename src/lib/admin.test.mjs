@@ -770,14 +770,30 @@ test('Excel totals and leave breakdown exclude future plans, weekends and holida
   sheet.eachRow(row => totals.set(row.getCell(1).value, row.getCell(2).value))
   assert.equal(totals.get('Odpracováno (bez volna a oběda)'), '19:37')
   assert.equal(totals.get('Lékař'), '1:23')
-  assert.equal(totals.get('Dovolená'), '4:00')
+  assert.equal(totals.get('Dovolená'), '12:00')
   assert.equal(totals.get('Sick day'), '4:00')
   assert.equal(totals.get('Náhradní volno'), '4:00')
-  assert.equal(totals.get('Celozávodní dovolená'), '8:00')
+  assert.equal(totals.has('Celozávodní dovolená'), false)
   assert.equal(totals.get('Svátek'), '8:00')
   assert.equal(totals.get('Nad denní plán'), '1:00')
   assert.equal(totals.get('Chybějící hodiny'), '128:00')
   assert.equal(totals.get('Změna přesčasového účtu'), '-3:30')
+  const summaryRows = new Map()
+  sheet.eachRow(row => summaryRows.set(row.getCell(1).value, row))
+  for (const [label, colour] of [
+    ['Dovolená', EXPORT_COLOURS.leave],
+    ['Sick day', EXPORT_COLOURS.leave],
+    ['Náhradní volno', EXPORT_COLOURS.leave],
+    ['Svátek', EXPORT_COLOURS.holiday],
+    ['Lékař', EXPORT_COLOURS.doctor],
+    ['Nad denní plán', EXPORT_COLOURS.extra],
+    ['Chybějící hodiny', EXPORT_COLOURS.missing],
+    ['Změna přesčasového účtu', EXPORT_COLOURS.missing],
+  ]) {
+    for (const cell of [summaryRows.get(label).getCell(1), summaryRows.get(label).getCell(2)]) {
+      assert.equal(cell.fill.fgColor.argb, `FF${colour}`)
+    }
+  }
   const accountChanges = calculateDailyBalances(sessions.filter(session => session.ended_at), leave)
   assert.equal(accountChanges.reduce((sum, day) => sum + day.overtimeChangeMinutes, 0), -210)
   assert.equal(sheet.getCell('C33').value, '176:00')
@@ -787,7 +803,7 @@ test('Excel totals and leave breakdown exclude future plans, weekends and holida
   const current = await loadSheet(new Date('2026-10-07T08:00:00Z'))
   const currentTotals = new Map()
   current.eachRow(row => currentTotals.set(row.getCell(1).value, row.getCell(2).value))
-  assert.equal(currentTotals.get('Celozávodní dovolená'), '0:00')
+  assert.equal(currentTotals.has('Celozávodní dovolená'), false)
   assert.equal(currentTotals.get('Svátek'), '0:00')
   assert.equal(currentTotals.get('Změna přesčasového účtu'), '-3:30')
   for (const address of ['A2', 'J2']) {

@@ -70,6 +70,7 @@ export async function createAttendanceExcel(
     sheet.autoFilter = { from: 'A1', to: `J${sheet.rowCount}` }
     const sum = (getMinutes: (day: typeof monthDays[number]) => number) =>
       monthDays.reduce((total, day) => total + getMinutes(day), 0)
+    const overtimeChange = sum((day) => day.overtimeChangeMinutes ?? 0)
     const total = sheet.addRow([
       'CELKEM', '', duration(sum((day) => day.requiredMinutes)),
       duration(sum((day) => day.creditedMinutes)), duration(sum((day) => day.lunchMinutes)),
@@ -80,32 +81,37 @@ export async function createAttendanceExcel(
     sheet.addRow([])
     const summary = sheet.addRow(['Souhrn měsíce', 'Hodiny'])
     summary.font = { bold: true }
-    const metrics: [string, number][] = [
+    const metrics: [string, number, string?][] = [
       ['Odpracováno (bez volna a oběda)', sum((day) => day.workedMinutes)],
-      ['Nad denní plán', sum((day) => Math.max(0, day.balanceMinutes ?? 0))],
-      ['Chybějící hodiny', sum((day) => Math.max(0, -(day.balanceMinutes ?? 0)))],
-      ['Změna přesčasového účtu', sum((day) => day.overtimeChangeMinutes ?? 0)],
-      ...Object.entries(leaveLabels).map(([type, label]): [string, number] => [
-        label, sum((day) => day.leaveMinutes[type as ExportLeave['type']]),
-      ]),
+      ['Nad denní plán', sum((day) => Math.max(0, day.balanceMinutes ?? 0)), EXPORT_COLOURS.extra],
+      ['Chybějící hodiny', sum((day) => Math.max(0, -(day.balanceMinutes ?? 0))), EXPORT_COLOURS.missing],
+      ['Změna přesčasového účtu', overtimeChange, overtimeChange > 0
+        ? EXPORT_COLOURS.extra
+        : overtimeChange < 0 ? EXPORT_COLOURS.missing : undefined],
+      [leaveLabels.holiday, sum((day) => day.leaveMinutes.holiday), EXPORT_COLOURS.holiday],
+      [leaveLabels.vacation, sum((day) =>
+        day.leaveMinutes.vacation + day.leaveMinutes.mandatory_vacation), EXPORT_COLOURS.leave],
+      [leaveLabels.sick_day, sum((day) => day.leaveMinutes.sick_day), EXPORT_COLOURS.leave],
+      [leaveLabels.comp_time, sum((day) => day.leaveMinutes.comp_time), EXPORT_COLOURS.leave],
+      [leaveLabels.doctor, sum((day) => day.leaveMinutes.doctor), EXPORT_COLOURS.doctor],
     ]
-    for (const [label, minutes] of metrics) {
+    for (const [label, minutes, colour] of metrics) {
       const row = sheet.addRow([label, duration(minutes, label === 'Změna přesčasového účtu')])
       row.alignment = { vertical: 'top', wrapText: true }
-      if (label === 'Lékař') row.eachCell((cell) => fill(cell, EXPORT_COLOURS.doctor))
+      if (colour) row.eachCell((cell) => fill(cell, colour))
     }
   }
 
   const legend = workbook.addWorksheet('Legenda')
   legend.columns = [{ header: 'Označení', width: 30 }, { header: 'Význam', width: 95 }]
   const entries: [string, string, string][] = [
-    ['Svátek', 'Placený svátek; ve všední den započten do fondu. O víkendu bez dalších hodin.', EXPORT_COLOURS.holiday],
+    ['Svátek', 'Ve všední den započten do fondu.', EXPORT_COLOURS.holiday],
     ['Volno', 'Dovolená, sick day, náhradní nebo celozávodní volno.', EXPORT_COLOURS.leave],
-    ['Lékař', 'Vždy zeleně (bilance má vlastní barvu). Lékař 08:30–14:00 placený, mimo toto okno čerpá přesčasy.', EXPORT_COLOURS.doctor],
-    ['Nad denní plán', 'Kladná denní bilance. Není to zůstatek přesčasového účtu.', EXPORT_COLOURS.extra],
+    ['Lékař', 'Lékař mimo 08:30–14:00 čerpá přesčasy.', EXPORT_COLOURS.doctor],
+    ['Nad denní plán', 'Kladná denní bilance.', EXPORT_COLOURS.extra],
     ['Chybí hodiny', 'Záporná bilance minulého dne, včetně dnů bez záznamu.', EXPORT_COLOURS.missing],
-    ['Neukončeno / probíhá', 'Otevřená docházka nebo dosud nesplněný dnešní den. Nejde o uzavřený nedostatek.', EXPORT_COLOURS.pending],
-    ['Víkend', 'Denní plán je nulový; případná dokončená práce se započítá.', EXPORT_COLOURS.weekend],
+    ['Neukončeno / probíhá', 'Otevřená docházka nebo dosud nesplněný den. Nejde o uzavřený nedostatek.', EXPORT_COLOURS.pending],
+    ['Víkend', 'Denní plán je nulový.', EXPORT_COLOURS.weekend],
   ]
   for (const [label, explanation, colour] of entries) {
     const row = legend.addRow([label, explanation])
@@ -116,7 +122,7 @@ export async function createAttendanceExcel(
   legend.addRow(['Časy a hodiny', 'Časové pásmo Europe/Prague. Započteno je čistá dokončená práce a uznané volno/svátky. Přestávka je jednou odečtený oběd.'])
   legend.addRow(['Počátek / konec', 'Skutečné časy před zaokrouhlením; více záznamů je sečteno do jednoho dne podle data příchodu.'])
   legend.addRow(['Souhrn měsíce', 'CELKEM sčítá plán celého měsíce, započtené hodiny, obědy a dosavadní denní bilance. Rozpis volna zahrnuje pouze uznané hodiny, ne budoucí plány ani volno o víkendu nebo svátku. Lékař zahrnuje placenou část i čerpání přesčasů.'])
-  legend.addRow(['Změna přesčasového účtu', 'Stejný výpočet jako v aplikaci, pouze za tento měsíc, včetně čerpání náhradního volna a lékaře mimo placené okno. Dny bez záznamu ani nedokončený dnešní den se do účtu neúčtují. Nejde o roční zůstatek.'])
+  legend.addRow(['Změna přesčasového účtu', 'Pouze za tento měsíc, včetně čerpání náhradního volna. Dny bez záznamu ani nedokončený dnešní den se do účtu neúčtují. Nejde o roční zůstatek.'])
   legend.eachRow((row) => { row.alignment = { wrapText: true, vertical: 'top' } })
   return new Uint8Array(await workbook.xlsx.writeBuffer())
 }
